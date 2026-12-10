@@ -11,10 +11,14 @@ export const caps = {
   systemControls: true,
   /** Screen-record button (Mac: the Screenshot toolbar). */
   record: true,
-  /** Screen colour picker. */
-  colorPicker: !IS_MAC,
+  /** Screen colour picker (Mac: the system colour sampler). */
+  colorPicker: true,
   /** Recent screenshots/recordings on the shelf. */
-  captures: !IS_MAC,
+  captures: true,
+  /** Drag clips and captures out of the shelf into other apps. */
+  dragOut: IS_MAC,
+  /** "Copy all" clips at once (paste all in Finder or Figma). */
+  copyAll: IS_MAC,
   /** Liquid-glass look and 3D tilt (the Mac island is solid black, like the notch). */
   glass: !IS_MAC,
   tilt: !IS_MAC,

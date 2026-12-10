@@ -95,7 +95,7 @@ mod imp {
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub fn open_recordings(app: AppHandle) -> Result<(), String> {
-    let folder = imp::capture_folder(&app);
+    let folder = crate::shelf::capture_folder(&app);
     std::process::Command::new("/usr/bin/open").arg(folder).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -103,7 +103,7 @@ pub fn open_recordings(app: AppHandle) -> Result<(), String> {
 /// it, or take a screenshot. Hiding the island from captures comes later.
 #[cfg(target_os = "macos")]
 mod imp {
-    use tauri::{AppHandle, Manager, WebviewWindow};
+    use tauri::WebviewWindow;
 
     pub fn send_win_shift_r() -> Result<(), String> {
         std::process::Command::new("/usr/bin/open")
@@ -111,23 +111,6 @@ mod imp {
             .spawn()
             .map(|_| ())
             .map_err(|e| e.to_string())
-    }
-
-    /// `defaults read com.apple.screencapture location`, else the Desktop.
-    pub fn capture_folder(app: &AppHandle) -> std::path::PathBuf {
-        let custom = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "com.apple.screencapture", "location"])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .filter(|s| !s.is_empty())
-            .map(|s| match s.strip_prefix("~/") {
-                Some(rest) => app.path().home_dir().map(|h| h.join(rest)).unwrap_or_else(|_| s.clone().into()),
-                None => s.into(),
-            })
-            .filter(|p: &std::path::PathBuf| p.is_dir());
-        custom.or_else(|| app.path().desktop_dir().ok()).unwrap_or_else(|| "/".into())
     }
 
     pub fn set_capture_hidden(_: &WebviewWindow, _: bool) -> Result<(), String> {

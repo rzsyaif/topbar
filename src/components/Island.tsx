@@ -31,7 +31,7 @@ import { setUse24h } from "../lib/format";
 import { readDrop, useShelf, type FileItem } from "../hooks/useShelf";
 import { useHud, type Hud } from "../hooks/useHud";
 import { useTasbih } from "../hooks/useTasbih";
-import { ShelfView } from "./ShelfView";
+import { ShelfView, isDraggingOut } from "./ShelfView";
 import { TasbihView } from "./TasbihView";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { SpeakerIcon, SunIcon } from "./SystemIcons";
@@ -197,7 +197,8 @@ export function Island() {
   }, []);
 
   /* Drag & drop from other apps onto the island → Clips. */
-  const isExternal = (e: React.DragEvent) => Array.from(e.dataTransfer.types).some((t) => t === "Files" || t.startsWith("text/"));
+  const isExternal = (e: React.DragEvent) =>
+    !isDraggingOut() && Array.from(e.dataTransfer.types).some((t) => t === "Files" || t.startsWith("text/"));
   const onDragEnter = (e: React.DragEvent) => {
     if (!isExternal(e) || held.current) return;
     e.preventDefault();

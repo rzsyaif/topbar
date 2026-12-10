@@ -101,6 +101,14 @@ My macOS version: macOS Tahoe 26.6.2
   Wi-Fi names need Location (`needs_location` / `location_denied` errors shown
   in the panel). Permission texts + `LSUIElement` in `src-tauri/Info.plist`.
   Media helper runs under a shell watchdog so it dies with Island.
+- **Phase 5 done** (tested): captures read from the screencapture location
+  (yours is ~/Downloads, so only files named "Screenshot…"/"Screen Recording…"
+  count; the folder is added to the asset-protocol scope at runtime for
+  thumbnails), drag-out of clips/captures via the `drag` crate (`drag_out`;
+  WebKit's own img drag is disabled), "Copy all" puts every clip on the
+  clipboard as files and clears the shelf (Undo 8 s, files kept 10 min),
+  colour picker uses NSColorSampler. Mac-only UI flags: `caps.dragOut`,
+  `caps.copyAll`.
 - **Extra:** 8-bit sky (plane, clouds, birds) in the notch band when expanded,
   `src/components/NotchSky.tsx`, toggle `general.notchSky`.
 

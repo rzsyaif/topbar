@@ -6,7 +6,9 @@
 //! around the cursor; clicking picks the centre pixel.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager};
+#[cfg(not(target_os = "macos"))]
+use tauri::{PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
 pub const LABEL: &str = "picker";
 /// Side of the sampled square, in pixels (odd, so there's a centre).
@@ -19,7 +21,15 @@ pub struct Sample {
     pub pixels: Vec<u8>,
 }
 
+/// macOS: the system colour sampler instead of our own window.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn picker_open(app: AppHandle) -> Result<(), String> {
+    mac::sample(app)
+}
+
 /// Opens the picker over the monitor the cursor is on.
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub async fn picker_open(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -82,6 +92,32 @@ pub fn picker_done(app: AppHandle, hex: Option<String>) -> Result<(), String> {
         let _ = w.close();
     }
     Ok(())
+}
+
+/// macOS: the system colour sampler (the magnifier loupe from the Colors
+/// panel). It returns one colour, converted to sRGB to match what Figma shows.
+#[cfg(target_os = "macos")]
+mod mac {
+    use objc2_app_kit::{NSColor, NSColorSampler, NSColorSpace};
+    use tauri::AppHandle;
+
+    pub fn sample(app: AppHandle) -> Result<(), String> {
+        let a = app.clone();
+        app.run_on_main_thread(move || {
+            let done = block2::RcBlock::new(move |c: *mut NSColor| {
+                let hex = unsafe { c.as_ref() }
+                    .and_then(|c| c.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()))
+                    .map(|c| {
+                        let ch = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                        format!("#{:02X}{:02X}{:02X}", ch(c.redComponent()), ch(c.greenComponent()), ch(c.blueComponent()))
+                    });
+                let _ = super::picker_done(a.clone(), hex);
+            });
+            let sampler = NSColorSampler::new();
+            unsafe { sampler.showSamplerWithSelectionHandler(&done) };
+        })
+        .map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(windows)]

@@ -1674,3 +1674,6 @@ html.mac {
 }
 @keyframes sky-in { from { opacity: 0; } to { opacity: 1; } }
 .mac .wings .wing-text { max-width: 150px; }
+
+.shelf-actions { display: inline-flex; align-items: center; gap: 6px; }
+.mac .album-card img, .mac .album-card video, .mac .clip-body img { -webkit-user-drag: none; }

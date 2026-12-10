@@ -1,11 +1,61 @@
 import { caps } from "../lib/platform";
-import { useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { useRef, useState } from "react";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { openPath, type FileItem, type useShelf } from "../hooks/useShelf";
 import { copyText } from "../lib/clipboard";
 import { CheckIcon, CloseIcon } from "./Icons";
 
 type Shelf = ReturnType<typeof useShelf>;
+
+/** True while a file is being dragged out of the island, so the island
+ * doesn't mistake its own drag for something dropped onto it. */
+let draggingOut = false;
+export const isDraggingOut = () => draggingOut;
+if (caps.dragOut) listen("drag-out-ended", () => (draggingOut = false));
+
+/**
+ * Mac: press and move a clip or capture to drag the file itself out of the
+ * island (into Figma, Finder, Slack…). A plain click still copies it.
+ */
+function useDragOut() {
+  const start = useRef<{ x: number; y: number; path: string } | null>(null);
+  const dragged = useRef(false);
+  if (!caps.dragOut) return { props: () => ({}), wasDrag: () => false };
+  return {
+    props: (path: string) => ({
+      draggable: false,
+      // WebKit would otherwise start its own HTML drag of the thumbnail.
+      onDragStart: (e: React.DragEvent) => e.preventDefault(),
+      onPointerDown: (e: React.PointerEvent) => {
+        if (e.button !== 0) return;
+        start.current = { x: e.clientX, y: e.clientY, path };
+        dragged.current = false;
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const s = start.current;
+        if (!s || !(e.buttons & 1)) return;
+        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6) return;
+        start.current = null;
+        dragged.current = true;
+        draggingOut = true;
+        invoke("drag_out", { path: s.path }).catch((err) => {
+          draggingOut = false;
+          console.warn(err);
+        });
+      },
+      onPointerUp: () => {
+        start.current = null;
+      },
+    }),
+    /** True once, right after a drag, so the click that follows is ignored. */
+    wasDrag: () => {
+      const d = dragged.current;
+      dragged.current = false;
+      return d;
+    },
+  };
+}
 
 const src = (p: string) => {
   try {
@@ -40,8 +90,10 @@ const STACK = 4;
 function Album({ items, onCopy }: { items: FileItem[]; onCopy: (i: FileItem) => Promise<boolean> }) {
   const [copied, setCopied] = useState<string | null>(null);
   const shown = items.slice(0, STACK);
+  const drag = useDragOut();
 
   const click = async (i: FileItem) => {
+    if (drag.wasDrag()) return;
     if (i.kind === "video") return openPath(i.path);
     if (await onCopy(i)) {
       setCopied(i.path);
@@ -72,7 +124,8 @@ function Album({ items, onCopy }: { items: FileItem[]; onCopy: (i: FileItem) => 
                 className={`album-card ${copied === it.path ? "is-copied" : ""}`}
                 style={{ ["--i" as string]: i }}
                 onClick={() => click(it)}
-                title={it.kind === "video" ? `${it.name} · click to open` : `${it.name} · click to copy`}
+                {...drag.props(it.path)}
+                title={`${it.name} · ${it.kind === "video" ? "click to open" : "click to copy"}${caps.dragOut ? ", or drag out" : ""}`}
               >
                 {it.kind === "video" ? (
                   <>
@@ -82,7 +135,7 @@ function Album({ items, onCopy }: { items: FileItem[]; onCopy: (i: FileItem) => 
                     </span>
                   </>
                 ) : (
-                  <img src={src(it.path)} alt="" loading="lazy" />
+                  <img src={src(it.path)} alt="" loading="lazy" draggable={false} />
                 )}
                 {copied === it.path && (
                   <span className="album-copied">
@@ -103,8 +156,20 @@ function Album({ items, onCopy }: { items: FileItem[]; onCopy: (i: FileItem) => 
 function Clips({ shelf, dropping }: { shelf: Shelf; dropping: boolean }) {
   const [leaving, setLeaving] = useState<string | null>(null);
   const last = shelf.summoned[0];
+  const drag = useDragOut();
+
+  const allCopied = shelf.copiedAll?.length ?? 0;
+  const [leavingAll, setLeavingAll] = useState(false);
+  const copyAll = () => {
+    setLeavingAll(true);
+    window.setTimeout(async () => {
+      await shelf.copyAll();
+      setLeavingAll(false);
+    }, 220);
+  };
 
   const summon = async (it: FileItem) => {
+    if (drag.wasDrag()) return;
     setLeaving(it.path);
     // Let the lift-off animation play, then hand it over.
     window.setTimeout(async () => {
@@ -119,24 +184,38 @@ function Clips({ shelf, dropping }: { shelf: Shelf; dropping: boolean }) {
         <span className="shelf-label">
           Clips {shelf.clips.length > 0 && <span className="shelf-count">{shelf.clips.length}</span>}
         </span>
-        <button className="icon-chip" title="Add from clipboard" aria-label="Add from clipboard" onClick={shelf.pasteFromClipboard}>
-          <PasteIcon />
-        </button>
+        <span className="shelf-actions">
+          {caps.copyAll && shelf.clips.length > 1 && (
+            <button className="text-btn" title="Copy every clip, then paste them all in Figma or Finder" onClick={copyAll} disabled={leavingAll}>
+              Copy all
+            </button>
+          )}
+          <button className="icon-chip" title="Add from clipboard" aria-label="Add from clipboard" onClick={shelf.pasteFromClipboard}>
+            <PasteIcon />
+          </button>
+        </span>
       </div>
 
       {shelf.clips.length === 0 && !dropping ? (
         <div className="drop-zone">
           <DropIcon />
           <span>Drop images or files here</span>
-          <span className="drop-sub">Click one later to copy it, then paste anywhere</span>
+          <span className="drop-sub">
+            {caps.dragOut ? "Click one later to copy it, or drag it out" : "Click one later to copy it, then paste anywhere"}
+          </span>
         </div>
       ) : (
         <div className="clip-grid">
           {shelf.clips.map((it) => (
-            <div key={it.path} className={`clip ${leaving === it.path ? "is-leaving" : ""}`}>
-              <button className="clip-body" onClick={() => summon(it)} title={`${it.name} · click to copy`}>
+            <div key={it.path} className={`clip ${leavingAll || leaving === it.path ? "is-leaving" : ""}`}>
+              <button
+                className="clip-body"
+                onClick={() => summon(it)}
+                {...drag.props(it.path)}
+                title={`${it.name} · click to copy${caps.dragOut ? ", or drag out" : ""}`}
+              >
                 {it.kind === "image" ? (
-                  <img src={src(it.path)} alt="" loading="lazy" />
+                  <img src={src(it.path)} alt="" loading="lazy" draggable={false} />
                 ) : (
                   <span className="clip-file">
                     <span className="clip-ext">{it.name.split(".").pop()?.slice(0, 4).toUpperCase() || "FILE"}</span>
@@ -164,7 +243,15 @@ function Clips({ shelf, dropping }: { shelf: Shelf; dropping: boolean }) {
           {shelf.error}
         </button>
       )}
-      {!shelf.busy && !shelf.error && last && (
+      {!shelf.busy && !shelf.error && allCopied > 0 && (
+        <div className="shelf-status">
+          Copied {allCopied} clips · paste them anywhere
+          <button className="text-btn" onClick={shelf.undoCopyAll}>
+            Undo
+          </button>
+        </div>
+      )}
+      {!shelf.busy && !shelf.error && !allCopied && last && (
         <div className="shelf-status">
           Copied · paste it anywhere
           <button className="text-btn" onClick={shelf.undoSummon}>

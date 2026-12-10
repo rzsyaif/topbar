@@ -299,6 +299,9 @@ pub fn run() {
             shelf::copy_to_clipboard,
             shelf::open_path,
             shelf::captures_recent,
+            shelf::copy_files_to_clipboard,
+            #[cfg(target_os = "macos")]
+            shelf::drag_out,
             activity::activity,
             glass::set_glass,
             glass::set_island_shape,
@@ -366,8 +369,6 @@ pub fn run() {
             hud::watch_brightness(app.handle().clone());
             #[cfg(target_os = "macos")]
             system::init(app.handle().clone());
-            // Windows-only for now; the macOS version comes with the shelf phase.
-            #[cfg(windows)]
             shelf::watch_captures(app.handle().clone());
 
             ensure_autostart(app.handle());
