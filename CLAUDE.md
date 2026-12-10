@@ -84,6 +84,12 @@ My macOS version: macOS Tahoe 26.6.2
   `media.rs` macOS backend runs the vendored mediaremote-adapter
   (`src-tauri/vendor/mediaremote-adapter`, built by `build.rs`) through
   `/usr/bin/perl` in `stream` mode. Phase 3 is left with lyrics polish only.
+- **Phase 2 done** (tested): cross-platform features need no changes. Mac
+  idle time + full-screen detection in `activity.rs` (full-screen Space via
+  private `CGSCopyManagedDisplaySpaces`, or a front window covering a display;
+  verified `busy=true` with Slack full screen). Focus/DND can't be read.
+  Test-notification row in Settings (Mac). In `tauri dev`, notifications post
+  as Terminal; the installed app posts as Island.
 - **Extra:** 8-bit sky (plane, clouds, birds) in the notch band when expanded,
   `src/components/NotchSky.tsx`, toggle `general.notchSky`.
 

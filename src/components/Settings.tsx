@@ -1,3 +1,4 @@
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { IS_MAC, OS, caps } from "../lib/platform";
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -410,6 +411,34 @@ export function CitySearch({ onPick, autoFocus }: { onPick: (c: CityResult) => v
   );
 }
 
+/** macOS: send one notification, to check permission and how it looks. */
+function TestNotificationRow() {
+  const [state, setState] = useState<"idle" | "sent" | "blocked">("idle");
+  const send = async () => {
+    try {
+      const ok = (await isPermissionGranted()) || (await requestPermission()) === "granted";
+      if (!ok) return setState("blocked");
+      sendNotification({ title: "Island", body: "Notifications are working." });
+      setState("sent");
+    } catch {
+      setState("blocked");
+    }
+  };
+  const hint =
+    state === "sent"
+      ? "Sent. Didn't see it? Check System Settings → Notifications"
+      : state === "blocked"
+        ? "Turned off in System Settings → Notifications"
+        : "Prayer and reminder alerts";
+  return (
+    <Row label="Notifications" hint={hint}>
+      <button className="chip chip-label" onClick={send}>
+        Send a test
+      </button>
+    </Row>
+  );
+}
+
 /* --------------------------------------------------------- general settings */
 
 export function GeneralPanel({
@@ -498,6 +527,7 @@ export function GeneralPanel({
           }
         />
       </Row>
+      {IS_MAC && <TestNotificationRow />}
       {caps.hideFromCapture && (
         <Row label="Hide in screenshots" hint="Keeps the island out of captures">
           <Switch label="Hide in screenshots" on={g.hideFromCapture} onChange={(v) => api.setGeneral({ hideFromCapture: v })} />
