@@ -133,5 +133,5 @@ export function useSystem(active: boolean) {
   return { radios, busy, volume, brightness, toggleRadio, setVolume, toggleMute, setBrightness };
 }
 
-export const openSettings = (page: "wifi" | "bluetooth" | "sound" | "display") =>
+export const openSettings = (page: "wifi" | "bluetooth" | "sound" | "display" | "location") =>
   invoke("open_settings", { page }).catch(console.warn);

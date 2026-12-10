@@ -8,9 +8,9 @@ export const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 
 export const caps = {
   /** Wi-Fi, Bluetooth, volume and brightness controls in the expanded island. */
-  systemControls: !IS_MAC,
-  /** Screen-record button. */
-  record: !IS_MAC,
+  systemControls: true,
+  /** Screen-record button (Mac: the Screenshot toolbar). */
+  record: true,
   /** Screen colour picker. */
   colorPicker: !IS_MAC,
   /** Recent screenshots/recordings on the shelf. */

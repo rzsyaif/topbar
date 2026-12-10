@@ -62,6 +62,20 @@ pub fn watch_brightness(app: AppHandle) {
             }
         }
     });
-    #[cfg(not(windows))]
+    // macOS: the built-in panel's level, read a few times a second through
+    // DisplayServices (cheap); only changes are sent.
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(move || {
+        let mut last: Option<u32> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            let Some(v) = system::brightness_now() else { continue };
+            if last.is_some() && last != Some(v) {
+                let _ = app.emit("brightness-changed", v);
+            }
+            last = Some(v);
+        }
+    });
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = app;
 }

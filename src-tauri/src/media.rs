@@ -273,6 +273,31 @@ mod imp {
         c
     }
 
+    /// Runs the adapter's `stream` under a tiny shell watchdog that ends it as
+    /// soon as Island is gone (quit, crash or force-quit), so it can't be left
+    /// running. Tauri doesn't reliably deliver its exit event on macOS.
+    const WATCHDOG: &str = r#""$@" & c=$!
+trap 'kill $c 2>/dev/null' EXIT HUP INT TERM
+while kill -0 "$ISLAND_PID" 2>/dev/null && kill -0 $c 2>/dev/null; do sleep 1; done"#;
+
+    fn streamer(p: &Paths) -> Command {
+        let mut c = Command::new("/bin/sh");
+        c.arg("-c")
+            .arg(WATCHDOG)
+            .arg("island-media")
+            .arg(PERL)
+            .arg(&p.script)
+            .arg(&p.framework)
+            .args(["stream", "--micros", "--debounce=80"])
+            .env("ISLAND_PID", std::process::id().to_string());
+        c
+    }
+
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    const SIGTERM: i32 = 15;
+
     fn num(m: &Map<String, Value>, k: &str) -> f64 {
         m.get(k).and_then(Value::as_f64).unwrap_or(0.0)
     }
@@ -331,8 +356,7 @@ mod imp {
         thread::spawn(move || {
             let mut last = MediaState::default();
             loop {
-                let spawned = adapter(paths)
-                    .args(["stream", "--micros", "--debounce=80"])
+                let spawned = streamer(paths)
                     .stdin(Stdio::null())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
@@ -403,8 +427,9 @@ mod imp {
     }
 
     pub fn shutdown() {
+        // SIGTERM (not kill()'s SIGKILL) so the watchdog's trap stops perl too.
         if let Some(mut c) = CHILD.lock().unwrap().take() {
-            let _ = c.kill();
+            unsafe { kill(c.id() as i32, SIGTERM) };
             let _ = c.wait();
         }
     }

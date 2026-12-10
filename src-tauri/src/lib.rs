@@ -198,7 +198,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.on_menu_event(move |app, event| match event.id.as_ref() {
-        "quit" => app.exit(0),
+        "quit" => {
+            media::shutdown();
+            app.exit(0)
+        }
         "autostart" => {
             let al = app.autolaunch();
             let was_on = al.is_enabled().unwrap_or(false);
@@ -282,6 +285,7 @@ pub fn run() {
             system::brightness_get,
             system::brightness_set,
             system::open_settings,
+            system::bt_connect,
             record::start_screen_record,
             record::open_recordings,
             record::set_capture_hidden,
@@ -358,13 +362,13 @@ pub fn run() {
             let store = app.state::<media::MediaStore>().inner().clone();
             media::start(app.handle().clone(), store);
 
-            // Windows-only watchers for now; the macOS versions come in later phases.
+            hud::watch_volume(app.handle().clone());
+            hud::watch_brightness(app.handle().clone());
+            #[cfg(target_os = "macos")]
+            system::init(app.handle().clone());
+            // Windows-only for now; the macOS version comes with the shelf phase.
             #[cfg(windows)]
-            {
-                shelf::watch_captures(app.handle().clone());
-                hud::watch_volume(app.handle().clone());
-                hud::watch_brightness(app.handle().clone());
-            }
+            shelf::watch_captures(app.handle().clone());
 
             ensure_autostart(app.handle());
             build_tray_with_retry(app.handle().clone());

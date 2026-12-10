@@ -94,6 +94,13 @@ My macOS version: macOS Tahoe 26.6.2
   search prefers the LRCLIB upload within 3 s of the track length (also
   affects Windows: accuracy fix); Mac track-change wings (title / artist for
   4.5 s, then artwork | bars).
+- **Phase 4 done** (tested): `src-tauri/src/system_mac.rs` (Core Audio volume,
+  private DisplayServices brightness, CoreWLAN Wi-Fi, IOBluetooth incl.
+  connect/disconnect via new `bt_connect`), HUD watchers on Mac, record button
+  opens the Screenshot toolbar, long-press opens the screencapture folder.
+  Wi-Fi names need Location (`needs_location` / `location_denied` errors shown
+  in the panel). Permission texts + `LSUIElement` in `src-tauri/Info.plist`.
+  Media helper runs under a shell watchdog so it dies with Island.
 - **Extra:** 8-bit sky (plane, clouds, birds) in the notch band when expanded,
   `src/components/NotchSky.tsx`, toggle `general.notchSky`.
 
