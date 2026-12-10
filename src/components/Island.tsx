@@ -49,6 +49,8 @@ const HUD_MS = 1600;
 const COLOR_MS = 2600;
 const CAPTURE_MS = 6000;
 const UPDATE_MS = 10_000;
+/** macOS: how long a new track's title shows in the wings. */
+const TRACK_MS = 4500;
 
 export function Island() {
   const now = useNow(250);
@@ -315,6 +317,17 @@ export function Island() {
 
   const position = media ? livePosition(media, now) : 0;
 
+  // macOS: a new track gets wide wings (title / artist) for a few seconds
+  // before settling into artwork + bars.
+  const trackKey = media?.playing ? `${media.title}|${media.artist}` : "";
+  const [trackAt, setTrackAt] = useState(0);
+  const lastTrack = useRef("");
+  useEffect(() => {
+    if (trackKey && trackKey !== lastTrack.current) setTrackAt(Date.now());
+    if (trackKey) lastTrack.current = trackKey;
+  }, [trackKey]);
+  const trackFresh = IS_MAC && !!trackKey && now - trackAt < TRACK_MS;
+
   // Collapsed width follows its content (measured), within sensible bounds.
   const [restWidth, setRestWidth] = useState(210);
   const onRestWidth = useCallback((w: number) => setRestWidth(Math.round(Math.min(460, Math.max(150, w)))), []);
@@ -434,6 +447,7 @@ export function Island() {
               color={colorShown}
               wellness={wellness}
               waterGoal={settings.wellness.waterGoal}
+              trackFresh={trackFresh}
               onWing={setWing}
             />
           )
@@ -518,6 +532,7 @@ function Wings({
   color,
   wellness,
   waterGoal,
+  trackFresh,
   onWing,
 }: {
   peek: Peek;
@@ -529,6 +544,7 @@ function Wings({
   color: string | null;
   wellness: ReturnType<typeof useWellness>;
   waterGoal: number;
+  trackFresh: boolean;
   onWing: (w: number) => void;
 }) {
   void now;
@@ -583,8 +599,24 @@ function Wings({
       </span>
     );
   } else if (peek === "media" && media) {
-    left = media.artwork ? <img className="art art-sm" src={media.artwork} alt="" /> : <span className="art art-sm" />;
-    right = <Bars playing />;
+    const art = media.artwork ? <img className="art art-sm" src={media.artwork} alt="" /> : <span className="art art-sm" />;
+    if (trackFresh) {
+      left = (
+        <>
+          {art}
+          <span className="peek-main ellipsis wing-text">{media.title}</span>
+        </>
+      );
+      right = (
+        <>
+          <span className="peek-sub ellipsis wing-text">{media.artist}</span>
+          <Bars playing />
+        </>
+      );
+    } else {
+      left = art;
+      right = <Bars playing />;
+    }
   }
 
   useEffect(() => {
@@ -594,10 +626,10 @@ function Wings({
     els.forEach((e) => ro.observe(e));
     measure();
     return () => ro.disconnect();
-  }, [onWing, peek]);
+  }, [onWing, peek, trackFresh]);
 
   return (
-    <div className="wings fade-in" key={peek}>
+    <div className="wings fade-in" key={`${peek}${trackFresh ? "-fresh" : ""}`}>
       <span className="wing wing-left">
         <span ref={leftRef} className="wing-inner">
           {left}

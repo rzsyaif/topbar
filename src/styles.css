@@ -1673,3 +1673,4 @@ html.mac {
   animation: sky-in 400ms var(--ease) 260ms both;
 }
 @keyframes sky-in { from { opacity: 0; } to { opacity: 1; } }
+.mac .wings .wing-text { max-width: 150px; }

@@ -90,6 +90,10 @@ My macOS version: macOS Tahoe 26.6.2
   verified `busy=true` with Slack full screen). Focus/DND can't be read.
   Test-notification row in Settings (Mac). In `tauri dev`, notifications post
   as Terminal; the installed app posts as Island.
+- **Phase 3 done** (tested with Spotify and YouTube Music in Dia): lyrics
+  search prefers the LRCLIB upload within 3 s of the track length (also
+  affects Windows: accuracy fix); Mac track-change wings (title / artist for
+  4.5 s, then artwork | bars).
 - **Extra:** 8-bit sky (plane, clouds, birds) in the notch band when expanded,
   `src/components/NotchSky.tsx`, toggle `general.notchSky`.
 
