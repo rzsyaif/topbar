@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "./lib/platform"; // tags <html class="mac"> before first paint
 import { Island } from "./components/Island";
 import { Picker } from "./components/Picker";
 import "./styles.css";

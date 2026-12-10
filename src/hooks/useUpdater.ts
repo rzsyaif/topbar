@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { caps } from "../lib/platform";
 
 export type UpdateStatus =
   | { kind: "idle" }
@@ -20,12 +21,12 @@ const EVERY_MS = 6 * 60 * 60_000;
  * restarts the island.
  */
 export function useUpdater() {
-  const [status, setStatus] = useState<UpdateStatus>({ kind: "idle" });
+  const [status, setStatus] = useState<UpdateStatus>(caps.updater ? { kind: "idle" } : { kind: "off" });
   const update = useRef<Update | null>(null);
   const busy = useRef(false);
 
   const runCheck = useCallback(async (manual = false) => {
-    if (busy.current) return;
+    if (busy.current || !caps.updater) return;
     busy.current = true;
     if (manual) setStatus({ kind: "checking" });
     try {

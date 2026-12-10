@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { IS_MAC, caps } from "../lib/platform";
+import { useNotch } from "../hooks/useNotch";
+import { NotchSky } from "./NotchSky";
 import { livePosition, useMedia, type MediaState } from "../hooks/useMedia";
 import { currentLineIndex, useLyrics, type Lyrics } from "../hooks/useLyrics";
 import { usePrayer } from "../hooks/usePrayer";
@@ -65,6 +69,7 @@ export function Island() {
   const tasbih = useTasbih();
   const wellness = useWellness(now, settings.wellness, !!prayer.alert);
   const updater = useUpdater();
+  useNotch();
 
   const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState<Tab>("now");
@@ -232,6 +237,7 @@ export function Island() {
 
   // Keep the island out of screenshots and recordings (a setting).
   useEffect(() => {
+    if (!caps.hideFromCapture) return;
     invoke("set_capture_hidden", { hidden: settings.general.hideFromCapture }).catch(() => {});
   }, [settings.general.hideFromCapture]);
 
@@ -247,8 +253,8 @@ export function Island() {
   }, [setOnboarded]);
 
   // Liquid glass + 3D tilt.
-  const glassActive = useGlass(wrapRef, settings.general.glass);
-  useTilt(pillRef, settings.general.tilt && !dragging && !popoverOpen && !welcoming, expanded ? 1.4 : 5);
+  const glassActive = useGlass(wrapRef, settings.general.glass && caps.glass);
+  useTilt(pillRef, settings.general.tilt && caps.tilt && !dragging && !popoverOpen && !welcoming, expanded ? 1.4 : 5);
 
   const onEnter = () => {
     hovering.current = true;
@@ -259,6 +265,18 @@ export function Island() {
     hovering.current = false;
     scheduleCollapse();
   };
+  // macOS: the window isn't focused, so WebKit's mouseenter/leave can't be
+  // trusted. Rust tells us when the cursor is over the island instead.
+  const hoverRef = useRef({ onEnter, onLeave });
+  hoverRef.current = { onEnter, onLeave };
+  useEffect(() => {
+    if (!IS_MAC) return;
+    const un = listen<boolean>("island-hover", (e) => (e.payload ? hoverRef.current.onEnter() : hoverRef.current.onLeave()));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
   const onHold = useCallback(
     (h: boolean) => {
       held.current = h;
@@ -301,9 +319,20 @@ export function Island() {
   const [restWidth, setRestWidth] = useState(210);
   const onRestWidth = useCallback((w: number) => setRestWidth(Math.round(Math.min(460, Math.max(150, w)))), []);
 
+  // macOS: at rest the island is just the notch; anything to show grows
+  // "wings" out either side of it. The clock idles in the menu bar instead.
+  const macRest = IS_MAC && !expanded && peek === "idle";
+  const [wing, setWing] = useState(0);
+  const pillStyle: React.CSSProperties | undefined = expanded
+    ? undefined
+    : IS_MAC
+      ? { width: macRest ? "var(--notch-w)" : `calc(var(--notch-w) + ${2 * wing}px)` }
+      : { width: restWidth };
+
   const className = [
     "pill",
     expanded ? `is-expanded tab-${welcoming ? "welcome" : tab}` : `peek-${peek}`,
+    IS_MAC && !expanded ? (macRest ? "is-rest" : "is-wings") : "",
     glassActive ? "is-glass" : "",
     expanded && media ? "has-media" : "",
   ].join(" ");
@@ -314,7 +343,7 @@ export function Island() {
       {popoverOpen && <div className="popover-backdrop" onPointerDown={closePopovers} />}
       <div
         ref={wrapRef}
-        className="island-wrap"
+        className={`island-wrap ${macRest ? "" : "is-out"}`}
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
         onBlur={() => window.setTimeout(scheduleCollapse, 0)}
@@ -323,7 +352,8 @@ export function Island() {
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-      <div ref={pillRef} className={className} style={expanded ? undefined : { width: restWidth }}>
+      <div ref={pillRef} className={className} style={pillStyle}>
+        {IS_MAC && expanded && settings.general.notchSky && <NotchSky />}
         <div className="tilt-layer">
         {expanded && welcoming ? (
           <div className="expanded-shell fade-in">
@@ -349,7 +379,7 @@ export function Island() {
                 noteCount={notes.notes.length}
                 clipCount={shelf.clips.length}
               />
-              {tab === "now" && (
+              {tab === "now" && caps.systemControls && (
                 <SystemControls
                   sys={sys}
                   panel={panel}
@@ -389,9 +419,24 @@ export function Island() {
               </div>
             )}
             {tab === "notes" && <NotesBoard notes={notes} onHold={onHold} />}
-            {tab === "shelf" && <ShelfView shelf={shelf} dropping={dropping} onPick={startPicker} />}
+            {tab === "shelf" && <ShelfView shelf={shelf} dropping={dropping} onPick={caps.colorPicker ? startPicker : undefined} />}
             {tab === "tasbih" && <TasbihView t={tasbih} />}
           </div>
+        ) : IS_MAC ? (
+          macRest ? null : (
+            <Wings
+              peek={peek}
+              media={media}
+              now={now}
+              prayer={prayer}
+              pomo={pomo}
+              hud={hudShown}
+              color={colorShown}
+              wellness={wellness}
+              waterGoal={settings.wellness.waterGoal}
+              onWing={setWing}
+            />
+          )
         ) : (
           <Collapsed
             peek={peek}
@@ -452,6 +497,118 @@ export function Island() {
         </div>
       )}
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ macOS wings */
+
+/**
+ * The folded island on a Mac: content on either side of the camera notch,
+ * never under it. Both wings get the same width so the notch stays centred;
+ * the wider side decides it.
+ */
+function Wings({
+  peek,
+  media,
+  now,
+  prayer,
+  pomo,
+  hud,
+  color,
+  wellness,
+  waterGoal,
+  onWing,
+}: {
+  peek: Peek;
+  media: MediaState | null;
+  now: number;
+  prayer: ReturnType<typeof usePrayer>;
+  pomo: ReturnType<typeof usePomodoro>;
+  hud: Hud | null;
+  color: string | null;
+  wellness: ReturnType<typeof useWellness>;
+  waterGoal: number;
+  onWing: (w: number) => void;
+}) {
+  void now;
+  const leftRef = useRef<HTMLSpanElement>(null);
+  const rightRef = useRef<HTMLSpanElement>(null);
+  const a = prayer.alert;
+
+  let left: React.ReactNode = null;
+  let right: React.ReactNode = null;
+  if (peek === "hud" && hud) {
+    const muted = hud.kind === "volume" && hud.muted;
+    left = (
+      <span className="hud-icon">
+        {hud.kind === "volume" ? <SpeakerIcon level={hud.value / 100} muted={muted || hud.value === 0} /> : <SunIcon />}
+      </span>
+    );
+    right = (
+      <span className="hud-bar wing-bar" aria-label={muted ? "Muted" : `${hud.value}%`}>
+        <span className="hud-fill" style={{ width: `${muted ? 0 : hud.value}%` }} />
+      </span>
+    );
+  } else if (peek === "color" && color) {
+    left = <span className="peek-swatch" style={{ background: color }} />;
+    right = <span className="peek-main tabular">{color}</span>;
+  } else if (peek === "pomodoro-done") {
+    left = <span className="dot dot-gold pulse" />;
+    right = <span className="peek-main">{pomo.mode === "break" ? "Break" : "Focus"}</span>;
+  } else if (peek === "prayer" && a) {
+    left = <span className="peek-main peek-gold">{a.prayer.label}</span>;
+    right = (
+      <span className="countdown countdown-prayer tabular">{a.kind === "now" ? "now" : mmss(prayer.msUntilNext)}</span>
+    );
+  } else if (peek === "wellness") {
+    const water = wellness.pending.water;
+    left = (
+      <span className="peek-well-icon pulse-soft" aria-hidden>
+        {water ? <DropGlyph size={13} /> : <StandGlyph size={13} />}
+      </span>
+    );
+    right = <span className="peek-main peek-blue tabular">{water ? `${wellness.water.count + 1}/${waterGoal}` : "Stand"}</span>;
+  } else if (peek === "pomodoro") {
+    left = (
+      <>
+        {pomo.mode === "focus" && <span className="rec-dot" aria-hidden />}
+        <span className="peek-main">{pomo.mode === "focus" ? "Focus" : "Break"}</span>
+      </>
+    );
+    right = (
+      <span className="countdown countdown-timer tabular">
+        <Ring progress={pomo.progress} />
+        {mmss(pomo.remainingMs)}
+      </span>
+    );
+  } else if (peek === "media" && media) {
+    left = media.artwork ? <img className="art art-sm" src={media.artwork} alt="" /> : <span className="art art-sm" />;
+    right = <Bars playing />;
+  }
+
+  useEffect(() => {
+    const els = [leftRef.current, rightRef.current].filter(Boolean) as HTMLElement[];
+    const measure = () => onWing(Math.ceil(Math.max(0, ...els.map((e) => e.offsetWidth))) + 24);
+    const ro = new ResizeObserver(measure);
+    els.forEach((e) => ro.observe(e));
+    measure();
+    return () => ro.disconnect();
+  }, [onWing, peek]);
+
+  return (
+    <div className="wings fade-in" key={peek}>
+      <span className="wing wing-left">
+        <span ref={leftRef} className="wing-inner">
+          {left}
+        </span>
+      </span>
+      <span className="wing-gap" aria-hidden />
+      <span className="wing wing-right">
+        <span ref={rightRef} className="wing-inner">
+          {right}
+        </span>
+      </span>
     </div>
   );
 }

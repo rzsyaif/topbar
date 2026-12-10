@@ -1,3 +1,4 @@
+import { caps } from "../lib/platform";
 import { useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openPath, type FileItem, type useShelf } from "../hooks/useShelf";
@@ -22,12 +23,12 @@ const src = (p: string) => {
  *   take it off the shelf (paste it into Figma, etc.).
  * - Colours: the picker and recently picked colours.
  */
-export function ShelfView({ shelf, dropping, onPick }: { shelf: Shelf; dropping: boolean; onPick: () => void }) {
+export function ShelfView({ shelf, dropping, onPick }: { shelf: Shelf; dropping: boolean; onPick?: () => void }) {
   return (
     <div className="shelf">
-      <Album items={shelf.captures} onCopy={shelf.copyCapture} />
+      {caps.captures && <Album items={shelf.captures} onCopy={shelf.copyCapture} />}
       <Clips shelf={shelf} dropping={dropping} />
-      <Colors colors={shelf.colors} onPick={onPick} onRemove={shelf.removeColor} />
+      {onPick && <Colors colors={shelf.colors} onPick={onPick} onRemove={shelf.removeColor} />}
     </div>
   );
 }

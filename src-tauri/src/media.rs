@@ -217,8 +217,201 @@ mod imp {
     }
 }
 
-/// Non-Windows stub so the project still compiles elsewhere.
-#[cfg(not(windows))]
+/// Stops the background helper (macOS); nothing to do elsewhere.
+pub fn shutdown() {
+    #[cfg(target_os = "macos")]
+    imp::shutdown();
+}
+
+/// macOS: Now Playing through the vendored mediaremote-adapter. Since macOS
+/// 15.4 only entitled processes may use MediaRemote; Apple's /usr/bin/perl is
+/// one, so it loads the adapter dylib and streams JSON lines to us. This
+/// covers Spotify, Apple Music and browsers (YouTube Music in Chrome, Arc…).
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::{MediaState, MediaStore};
+    use serde_json::{Map, Value};
+    use std::{
+        io::{BufRead, BufReader},
+        path::PathBuf,
+        process::{Child, Command, Stdio},
+        sync::{Mutex, OnceLock},
+        thread,
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
+    use tauri::{AppHandle, Emitter, Manager};
+
+    const PERL: &str = "/usr/bin/perl";
+    const SCRIPT: &str = "mediaremote-adapter.pl";
+
+    struct Paths {
+        script: PathBuf,
+        framework: PathBuf,
+    }
+    static PATHS: OnceLock<Paths> = OnceLock::new();
+    static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+
+    fn now_ms() -> i64 {
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    }
+
+    /// The bundled copy in the .app, or the one build.rs made (tauri dev).
+    fn find_paths(app: &AppHandle) -> Option<Paths> {
+        let mut dirs = Vec::new();
+        if let Ok(r) = app.path().resource_dir() {
+            dirs.push(r.join("mediaremote"));
+        }
+        dirs.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/mediaremote")));
+        dirs.into_iter()
+            .map(|d| Paths { script: d.join(SCRIPT), framework: d.join("MediaRemoteAdapter.framework") })
+            .find(|p| p.script.is_file() && p.framework.join("MediaRemoteAdapter").is_file())
+    }
+
+    fn adapter(p: &Paths) -> Command {
+        let mut c = Command::new(PERL);
+        c.arg(&p.script).arg(&p.framework);
+        c
+    }
+
+    fn num(m: &Map<String, Value>, k: &str) -> f64 {
+        m.get(k).and_then(Value::as_f64).unwrap_or(0.0)
+    }
+    fn text(m: &Map<String, Value>, k: &str) -> String {
+        m.get(k).and_then(Value::as_str).unwrap_or("").to_string()
+    }
+
+    fn to_state(m: &Map<String, Value>) -> MediaState {
+        let title = text(m, "title");
+        if title.is_empty() {
+            return MediaState::default();
+        }
+        // Browsers play through helpers; the parent is the app you'd recognise.
+        let parent = text(m, "parentApplicationBundleIdentifier");
+        let app_id = if parent.is_empty() { text(m, "bundleIdentifier") } else { parent };
+        let artwork = m.get("artworkData").and_then(Value::as_str).filter(|d| !d.is_empty()).map(|d| {
+            let mime = m.get("artworkMimeType").and_then(Value::as_str).unwrap_or("image/jpeg");
+            format!("data:{mime};base64,{d}")
+        });
+        let ts = num(m, "timestampEpochMicros");
+        MediaState {
+            has_session: true,
+            app_id,
+            title,
+            artist: text(m, "artist"),
+            album: text(m, "album"),
+            playing: m.get("playing").and_then(Value::as_bool).unwrap_or(false),
+            position_ms: (num(m, "elapsedTimeMicros") / 1000.0) as i64,
+            duration_ms: (num(m, "durationMicros") / 1000.0) as i64,
+            updated_at_ms: if ts > 0.0 { (ts / 1000.0) as i64 } else { now_ms() },
+            artwork,
+        }
+    }
+
+    fn publish(app: &AppHandle, store: &MediaStore, last: &mut MediaState, next: MediaState) {
+        if next != *last {
+            if let Ok(mut s) = store.0.lock() {
+                *s = next.clone();
+            }
+            let _ = app.emit("media-update", &next);
+            *last = next;
+        }
+    }
+
+    pub fn start(app: AppHandle, store: MediaStore) {
+        let Some(paths) = find_paths(&app) else {
+            crate::log("media: mediaremote-adapter not found, Now Playing off");
+            return;
+        };
+        crate::log(format!("media: adapter at {:?}", paths.script.parent()));
+        let paths = PATHS.get_or_init(|| paths);
+
+        // A helper left over from a run that was killed (e.g. tauri dev restart).
+        let _ = Command::new("/usr/bin/pkill").arg("-f").arg(format!("{} .* stream", paths.script.display())).status();
+
+        thread::spawn(move || {
+            let mut last = MediaState::default();
+            loop {
+                let spawned = adapter(paths)
+                    .args(["stream", "--micros", "--debounce=80"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn();
+                let mut child = match spawned {
+                    Ok(c) => c,
+                    Err(e) => {
+                        crate::log(format!("media: couldn't start adapter: {e}"));
+                        return;
+                    }
+                };
+                let out = child.stdout.take();
+                *CHILD.lock().unwrap() = Some(child);
+                let started = std::time::Instant::now();
+
+                let mut cur: Map<String, Value> = Map::new();
+                if let Some(out) = out {
+                    for line in BufReader::new(out).lines().map_while(Result::ok) {
+                        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                        let Some(payload) = v.get("payload").and_then(Value::as_object) else { continue };
+                        if v.get("diff").and_then(Value::as_bool).unwrap_or(false) {
+                            for (k, val) in payload {
+                                if val.is_null() {
+                                    cur.remove(k);
+                                } else {
+                                    cur.insert(k.clone(), val.clone());
+                                }
+                            }
+                        } else {
+                            cur = payload.clone();
+                        }
+                        publish(&app, &store, &mut last, to_state(&cur));
+                    }
+                }
+
+                // The helper ended: nothing is known to be playing any more.
+                if let Some(mut c) = CHILD.lock().unwrap().take() {
+                    let _ = c.wait();
+                }
+                publish(&app, &store, &mut last, MediaState::default());
+                if started.elapsed() < Duration::from_secs(5) {
+                    crate::log("media: adapter exited straight away; retrying in 30s");
+                    thread::sleep(Duration::from_secs(30));
+                } else {
+                    thread::sleep(Duration::from_secs(2));
+                }
+            }
+        });
+    }
+
+    pub fn command(action: &str) -> Result<(), String> {
+        // MediaRemote command ids (see the adapter's README).
+        let id = match action {
+            "play" => "0",
+            "pause" => "1",
+            "toggle" => "2",
+            "next" => "4",
+            "previous" => "5",
+            other => return Err(format!("unknown media action: {other}")),
+        };
+        let paths = PATHS.get().ok_or("Now Playing isn't available")?;
+        let out = adapter(paths).args(["send", id]).output().map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    }
+
+    pub fn shutdown() {
+        if let Some(mut c) = CHILD.lock().unwrap().take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// Stub for other platforms so the project still compiles there.
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::MediaStore;
     use tauri::AppHandle;

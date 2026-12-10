@@ -42,6 +42,8 @@ pub fn set_hit_rect(state: tauri::State<HitRect>, rect: Rect) {
 pub fn start(win: WebviewWindow, rect: HitRect) {
     thread::spawn(move || {
         let mut ignoring = true;
+        #[cfg(target_os = "macos")]
+        let mut last_inside = false;
         loop {
             thread::sleep(POLL);
 
@@ -59,6 +61,15 @@ pub fn start(win: WebviewWindow, rect: HitRect) {
                 )
             })()
             .unwrap_or(false);
+
+            // macOS: a WKWebView in a window that isn't focused doesn't get
+            // reliable mouseenter/leave, so tell the page directly.
+            #[cfg(target_os = "macos")]
+            if inside != last_inside {
+                use tauri::Emitter;
+                let _ = win.emit("island-hover", inside);
+                last_inside = inside;
+            }
 
             let should_ignore = !inside;
             if should_ignore != ignoring {
