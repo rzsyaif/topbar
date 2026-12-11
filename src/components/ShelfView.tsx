@@ -135,7 +135,7 @@ function Album({ items, onCopy }: { items: FileItem[]; onCopy: (i: FileItem) => 
                     </span>
                   </>
                 ) : (
-                  <img src={src(it.path)} alt="" loading="lazy" draggable={false} />
+                  <img src={src(it.path)} alt="" loading="lazy" draggable={caps.dragOut ? false : undefined} />
                 )}
                 {copied === it.path && (
                   <span className="album-copied">
@@ -215,7 +215,7 @@ function Clips({ shelf, dropping }: { shelf: Shelf; dropping: boolean }) {
                 title={`${it.name} · click to copy${caps.dragOut ? ", or drag out" : ""}`}
               >
                 {it.kind === "image" ? (
-                  <img src={src(it.path)} alt="" loading="lazy" draggable={false} />
+                  <img src={src(it.path)} alt="" loading="lazy" draggable={caps.dragOut ? false : undefined} />
                 ) : (
                   <span className="clip-file">
                     <span className="clip-ext">{it.name.split(".").pop()?.slice(0, 4).toUpperCase() || "FILE"}</span>

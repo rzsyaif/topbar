@@ -121,6 +121,12 @@ My macOS version: macOS Tahoe 26.6.2
   builds, replaces /Applications/Island.app and launches it;
   `scripts/mac/update.sh` = `git pull --ff-only` + install. Release builds
   register the LaunchAgent (~/Library/LaunchAgents/Island.plist) themselves.
+- **Phase 8 done**: `scripts/mac/check-windows.sh` type-checks the Windows
+  build from the Mac (stand-in C compiler / llvm-rc that write empty files,
+  since `cargo check` never links): no errors, no warnings, debug and release.
+  Windows-visible changes on this branch: lyrics duration matching, and
+  `autostart_set` is a no-op in debug builds. Everything else Mac-specific is
+  behind `cfg(target_os = "macos")`, `IS_MAC`/`caps`, or `.mac` CSS.
 - **Extra:** 8-bit sky (plane, clouds, birds) in the notch band when expanded,
   `src/components/NotchSky.tsx`, toggle `general.notchSky`.
 
