@@ -332,6 +332,8 @@ pub fn run() {
                 if let Err(e) = app.handle().plugin(tauri_plugin_updater::Builder::new().build()) {
                     log(format!("updater: {e}"));
                 }
+            } else if cfg!(target_os = "macos") {
+                log("updater: off on macOS (use scripts/mac/update.sh)");
             } else {
                 log("updater: no public key in tauri.conf.json yet, updates off");
             }

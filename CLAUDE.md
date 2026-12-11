@@ -113,6 +113,14 @@ My macOS version: macOS Tahoe 26.6.2
   screens-wake and NSApplicationDidChangeScreenParameters (then again over
   ~3 s while macOS settles; 5 s poll as backup). Hide from capture on Mac =
   `NSWindowSharingType::None` (`record.rs`), setting enabled on Mac.
+- **Phase 7 done** (tested): `scripts/mac/make-cert.sh` creates the
+  self-signed "Island Local" identity (left untrusted on purpose: codesign
+  still signs, and the designated requirement is the cert leaf hash, so TCC
+  permissions survive rebuilds). `tauri.macos.conf.json` signs with it,
+  hardened runtime off (only needed for notarisation). `scripts/mac/install.sh`
+  builds, replaces /Applications/Island.app and launches it;
+  `scripts/mac/update.sh` = `git pull --ff-only` + install. Release builds
+  register the LaunchAgent (~/Library/LaunchAgents/Island.plist) themselves.
 - **Extra:** 8-bit sky (plane, clouds, birds) in the notch band when expanded,
   `src/components/NotchSky.tsx`, toggle `general.notchSky`.
 
