@@ -54,10 +54,16 @@ export function livePosition(m: MediaState, now = Date.now()) {
   return Math.max(0, pos);
 }
 
-/** "Spotify.exe" -> "Spotify", "Chrome" -> "Chrome", etc. */
+/** "Spotify.exe" -> "Spotify", "Chrome" -> "Chrome", "com.apple.Safari" -> "Safari", etc. */
 export function sourceLabel(appId: string) {
   const id = appId.toLowerCase();
   if (id.includes("spotify")) return "Spotify";
+  // macOS bundle identifiers
+  if (id === "com.apple.music") return "Music";
+  if (id.includes("safari") || id.includes("com.apple.webkit")) return "Safari";
+  if (id === "company.thebrowser.browser") return "Arc";
+  if (id === "company.thebrowser.dia") return "Dia";
+  if (id.includes("youtube")) return "YouTube Music";
   if (id.includes("chrome")) return "Chrome";
   if (id.includes("msedge") || id.includes("edge")) return "Edge";
   if (id.includes("firefox")) return "Firefox";

@@ -1,0 +1,2 @@
+# Built by build.rs; changes here must not restart `tauri dev`.
+resources/

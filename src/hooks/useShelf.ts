@@ -209,6 +209,46 @@ export function useShelf() {
     invoke("clip_delete", { path: item.path }).catch(() => {});
   }, []);
 
+  /**
+   * Every clip on the clipboard at once, as files, and the shelf cleared.
+   * Undo brings them back for a few seconds; the files themselves stay on
+   * disk for FILE_GRACE_MS so pasting still works, then they're deleted.
+   */
+  const [copiedAll, setCopiedAll] = useState<FileItem[] | null>(null);
+  const batchTimers = useRef<number[]>([]);
+  const copyAll = useCallback(async () => {
+    const batch = clips;
+    try {
+      await invoke("copy_files_to_clipboard", { paths: batch.map((c) => c.path) });
+    } catch (e) {
+      setError(String(e));
+      return false;
+    }
+    batchTimers.current.forEach((t) => window.clearTimeout(t));
+    setClips([]);
+    setCopiedAll(batch);
+    const paths = new Set(batch.map((b) => b.path));
+    save(PENDING_KEY, [...load<Pending[]>(PENDING_KEY, []), ...batch.map((b) => ({ path: b.path, at: Date.now(), kind: "file" as const }))]);
+    batchTimers.current = [
+      window.setTimeout(() => setCopiedAll(null), UNDO_MS),
+      window.setTimeout(() => {
+        batch.forEach((b) => invoke("clip_delete", { path: b.path }).catch(() => {}));
+        save(PENDING_KEY, load<Pending[]>(PENDING_KEY, []).filter((p) => !paths.has(p.path)));
+      }, FILE_GRACE_MS),
+    ];
+    return true;
+  }, [clips]);
+
+  const undoCopyAll = useCallback(() => {
+    if (!copiedAll) return;
+    batchTimers.current.forEach((t) => window.clearTimeout(t));
+    batchTimers.current = [];
+    const paths = new Set(copiedAll.map((b) => b.path));
+    save(PENDING_KEY, load<Pending[]>(PENDING_KEY, []).filter((p) => !paths.has(p.path)));
+    setClips((c) => [...copiedAll, ...c]);
+    setCopiedAll(null);
+  }, [copiedAll]);
+
   const copyCapture = useCallback(async (item: FileItem) => {
     try {
       await invoke("copy_to_clipboard", { path: item.path });
@@ -234,6 +274,9 @@ export function useShelf() {
     pasteFromClipboard,
     summon,
     undoSummon,
+    copyAll,
+    copiedAll,
+    undoCopyAll,
     remove,
     copyCapture,
     removeColor,

@@ -1,3 +1,4 @@
+import { OS, caps } from "../lib/platform";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { locateOnce, type Place } from "../hooks/useLocation";
@@ -74,6 +75,7 @@ export function Welcome({ api, place, today, onDone }: { api: SettingsApi; place
             <h2>Where are you?</h2>
             <p className="welcome-sub">For weather and prayer times.</p>
             <div className="welcome-choices">
+              {caps.autoLocation && (
               <button
                 className={`choice ${s.location.mode === "auto" && found ? "is-active" : ""}`}
                 onClick={useMyLocation}
@@ -82,6 +84,7 @@ export function Welcome({ api, place, today, onDone }: { api: SettingsApi; place
                 <span className="choice-title">{locating ? "Finding you…" : "Use my location"}</span>
                 <span className="set-hint">{found ? found.name : "Updates when you travel"}</span>
               </button>
+              )}
               <button
                 className={`choice ${s.location.mode === "manual" ? "is-active" : ""}`}
                 onClick={() => api.setLocation({ mode: "manual" })}
@@ -91,7 +94,7 @@ export function Welcome({ api, place, today, onDone }: { api: SettingsApi; place
               </button>
             </div>
             {locError && <p className="welcome-error">{locError}</p>}
-            {s.location.mode === "manual" && (
+            {(s.location.mode === "manual" || !caps.autoLocation) && (
               <CitySearch
                 autoFocus
                 onPick={(c) =>
@@ -135,15 +138,17 @@ export function Welcome({ api, place, today, onDone }: { api: SettingsApi; place
           <>
             <h2>Almost done</h2>
             <p className="welcome-sub">You can change these later: click the clock in the island.</p>
-            <Row label="Start with Windows">
-              <Switch label="Start with Windows" on={autostart} onChange={setAutostart} />
+            <Row label={OS.startAtLogin}>
+              <Switch label={OS.startAtLogin} on={autostart} onChange={setAutostart} />
             </Row>
             <Row label="24-hour time">
               <Switch label="24-hour time" on={s.general.use24h} onChange={(v) => api.setGeneral({ use24h: v })} />
             </Row>
-            <Row label="Liquid glass" hint="Blur behind the island">
-              <Switch label="Liquid glass" on={s.general.glass} onChange={(v) => api.setGeneral({ glass: v })} />
-            </Row>
+            {caps.glass && (
+              <Row label="Liquid glass" hint="Blur behind the island">
+                <Switch label="Liquid glass" on={s.general.glass} onChange={(v) => api.setGeneral({ glass: v })} />
+              </Row>
+            )}
           </>
         )}
       </div>

@@ -103,7 +103,20 @@ pub async fn brightness_set(value: u32) -> Result<(), String> {
     blocking(move || imp::brightness_set(value.min(100))).await
 }
 
-/// page: "wifi" | "bluetooth" | "sound" | "display"
+/// macOS: connect or disconnect a paired Bluetooth device. Returns whether
+/// it's connected now. (Windows gives apps no way to do this.)
+#[tauri::command]
+pub async fn bt_connect(name: String, on: bool) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    return blocking(move || imp::bt_connect(&name, on)).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (name, on);
+        Err("not available on this platform".into())
+    }
+}
+
+/// page: "wifi" | "bluetooth" | "sound" | "display" (macOS also "location")
 #[tauri::command]
 pub fn open_settings(page: String) -> Result<(), String> {
     imp::open_settings(&page)
@@ -499,7 +512,13 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "system_mac.rs"]
+mod imp;
+#[cfg(target_os = "macos")]
+pub use imp::init;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::{BtDevice, Radios, Volume, WifiNetwork};
     const NO: &str = "only available on Windows";
@@ -519,4 +538,10 @@ mod imp {
 /// Current volume, for the background watcher in hud.rs.
 pub fn volume_now() -> Result<Volume, String> {
     imp::volume_get()
+}
+
+/// Built-in display brightness, for the background watcher in hud.rs.
+#[allow(dead_code)]
+pub fn brightness_now() -> Option<u32> {
+    imp::brightness_get()
 }

@@ -1551,3 +1551,129 @@ html.picker-page, html.picker-page body, html.picker-page #root { background: rg
 @media (prefers-reduced-motion: reduce) {
   .pulse-soft, .update-spinner { animation: none; }
 }
+
+/* ========================================================== macOS: the notch
+   Everything below only applies on a Mac (<html class="mac">). The island is
+   solid black so it blends into the camera notch, sits flush with the top of
+   the screen, and nothing is ever drawn under the camera:
+   - rest:     exactly the notch, so nothing shows
+   - wings:    notch-high, grows out to either side (.is-wings)
+   - expanded: grows down out of the notch; content starts below it        */
+
+html.mac {
+  --notch-w: 185px; /* replaced with the real size from NSScreen */
+  --notch-h: 32px;
+  --mac-radius: 10px; /* bottom corners of the folded island, like the notch's */
+  --ear: 7px; /* the small concave curve where the island meets the screen edge */
+  --pill: #000;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+.mac .stage { padding-top: 0; }
+
+.mac .pill,
+.mac .pill.is-glass {
+  background: #000;
+  box-shadow: none;
+  border-radius: 0 0 var(--mac-radius) var(--mac-radius);
+  padding-top: 0;
+  box-sizing: content-box;
+  transition:
+    width 480ms var(--spring),
+    height 480ms var(--spring),
+    padding-top 480ms var(--spring),
+    border-radius 480ms var(--ease);
+}
+.mac .pill:not(.is-expanded) { height: var(--notch-h); }
+/* No rim light, sheen or tilt on the Mac. */
+.mac .pill::before,
+.mac .pill::after { display: none; }
+.mac .tilt-layer,
+.mac .pill:not(.is-expanded) .tilt-layer { transform: none; display: block; height: 100%; }
+
+/* Expanded: the top notch-high band stays empty (that's where the camera is),
+   so the content box starts below it. Heights per tab are the Windows ones. */
+.mac .pill.is-expanded {
+  padding-top: var(--notch-h);
+  border-radius: 0 0 26px 26px;
+}
+.mac .pill.is-expanded .expanded-shell { padding-top: 8px; }
+
+/* Wings: [left content] [gap the width of the notch] [right content]. */
+.mac .wings {
+  display: grid;
+  grid-template-columns: 1fr var(--notch-w) 1fr;
+  align-items: center;
+  height: var(--notch-h);
+  white-space: nowrap;
+}
+.mac .wing { display: flex; align-items: center; min-width: 0; }
+.mac .wing-left { justify-content: flex-start; padding-left: 14px; }
+.mac .wing-right { justify-content: flex-end; padding-right: 14px; }
+.mac .wing-inner { display: inline-flex; align-items: center; gap: 7px; width: max-content; }
+.mac .wing-bar { width: 64px; }
+.mac .wings .art-sm { width: 20px; height: 20px; border-radius: 5px; }
+.mac .wings .countdown { font-size: 13px; }
+
+/* Ears: where the island meets the top of the screen, a little concave curve
+   flares out (like the notch's own corners). Hidden at rest, so the plain
+   notch looks untouched. */
+.mac .island-wrap::before,
+.mac .island-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: var(--ear);
+  height: var(--ear);
+  opacity: 0;
+  transition: opacity 200ms var(--ease);
+  pointer-events: none;
+}
+.mac .island-wrap::before {
+  left: calc(-1 * var(--ear));
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.5px), #000 var(--ear));
+}
+.mac .island-wrap::after {
+  right: calc(-1 * var(--ear));
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.5px), #000 var(--ear));
+}
+.mac .island-wrap.is-out::before,
+.mac .island-wrap.is-out::after { opacity: 1; }
+
+/* 8-bit sky in the notch-high band of the expanded island (NotchSky.tsx).
+   The mask leaves the strip under the camera (plus a hair either side) empty. */
+.mac .notch-sky {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--notch-h);
+  z-index: 2;
+  pointer-events: none;
+  image-rendering: pixelated;
+  --sky-gap: calc(var(--notch-w) / 2 + 6px);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(50% - var(--sky-gap) - 10px),
+    transparent calc(50% - var(--sky-gap)),
+    transparent calc(50% + var(--sky-gap)),
+    #000 calc(50% + var(--sky-gap) + 10px),
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(50% - var(--sky-gap) - 10px),
+    transparent calc(50% - var(--sky-gap)),
+    transparent calc(50% + var(--sky-gap)),
+    #000 calc(50% + var(--sky-gap) + 10px),
+    #000 100%
+  );
+  animation: sky-in 400ms var(--ease) 260ms both;
+}
+@keyframes sky-in { from { opacity: 0; } to { opacity: 1; } }
+.mac .wings .wing-text { max-width: 150px; }
+
+.shelf-actions { display: inline-flex; align-items: center; gap: 6px; }
+.mac .album-card img, .mac .album-card video, .mac .clip-body img { -webkit-user-drag: none; }

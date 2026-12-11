@@ -1,3 +1,5 @@
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { IS_MAC, OS, caps } from "../lib/platform";
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
@@ -142,7 +144,7 @@ export function PrayerSettingsPanel({ api, today }: { api: SettingsApi; today: P
         />
       </Row>
       <Row label="Notification">
-        <Switch label="Windows notification" on={p.notify} onChange={(v) => api.setPrayer({ notify: v })} />
+        <Switch label={OS.notification} on={p.notify} onChange={(v) => api.setPrayer({ notify: v })} />
       </Row>
 
       <div className="set-title set-title-sub">Adjust times</div>
@@ -282,8 +284,8 @@ export function WellnessSettingsPanel({ api }: { api: SettingsApi }) {
       <Row label="Until">
         <Stepper label="reminders end at" value={w.toHour} min={1} max={24} format={hour} onChange={(v) => api.setWellness({ toHour: v })} />
       </Row>
-      <Row label="Windows notification" hint="As well as the island">
-        <Switch label="Windows notification" on={w.notify} onChange={(v) => api.setWellness({ notify: v })} />
+      <Row label={OS.notification} hint="As well as the island">
+        <Switch label={OS.notification} on={w.notify} onChange={(v) => api.setWellness({ notify: v })} />
       </Row>
       <div className="set-foot">
         <span className="set-note">Paused in full-screen games and presentations</span>
@@ -409,6 +411,34 @@ export function CitySearch({ onPick, autoFocus }: { onPick: (c: CityResult) => v
   );
 }
 
+/** macOS: send one notification, to check permission and how it looks. */
+function TestNotificationRow() {
+  const [state, setState] = useState<"idle" | "sent" | "blocked">("idle");
+  const send = async () => {
+    try {
+      const ok = (await isPermissionGranted()) || (await requestPermission()) === "granted";
+      if (!ok) return setState("blocked");
+      sendNotification({ title: "Island", body: "Notifications are working." });
+      setState("sent");
+    } catch {
+      setState("blocked");
+    }
+  };
+  const hint =
+    state === "sent"
+      ? "Sent. Didn't see it? Check System Settings → Notifications"
+      : state === "blocked"
+        ? "Turned off in System Settings → Notifications"
+        : "Prayer and reminder alerts";
+  return (
+    <Row label="Notifications" hint={hint}>
+      <button className="chip chip-label" onClick={send}>
+        Send a test
+      </button>
+    </Row>
+  );
+}
+
 /* --------------------------------------------------------- general settings */
 
 export function GeneralPanel({
@@ -438,16 +468,18 @@ export function GeneralPanel({
     <>
       <div className="set-title">Location</div>
       <Row label={place.name} hint={loc.mode === "manual" ? "Chosen city" : place.source === "device" ? "From this PC's location" : "Last known location"}>
-        <Seg
-          value={loc.mode}
-          options={[
-            ["auto", "Auto"],
-            ["manual", "City"],
-          ]}
-          onChange={(mode) => api.setLocation({ mode })}
-        />
+        {caps.autoLocation && (
+          <Seg
+            value={loc.mode}
+            options={[
+              ["auto", "Auto"],
+              ["manual", "City"],
+            ]}
+            onChange={(mode) => api.setLocation({ mode })}
+          />
+        )}
       </Row>
-      {loc.mode === "manual" && (
+      {(loc.mode === "manual" || !caps.autoLocation) && (
         <CitySearch
           onPick={(c) =>
             api.setLocation({
@@ -467,17 +499,26 @@ export function GeneralPanel({
       <Row label="24-hour time">
         <Switch label="24-hour time" on={g.use24h} onChange={(v) => api.setGeneral({ use24h: v })} />
       </Row>
-      <Row label="Liquid glass" hint="Glassy edges and light">
-        <Switch label="Liquid glass" on={g.glass} onChange={(v) => api.setGeneral({ glass: v })} />
-      </Row>
-      <Row label="3D tilt" hint="Leans toward the cursor">
-        <Switch label="3D tilt" on={g.tilt} onChange={(v) => api.setGeneral({ tilt: v })} />
-      </Row>
+      {caps.glass && (
+        <Row label="Liquid glass" hint="Glassy edges and light">
+          <Switch label="Liquid glass" on={g.glass} onChange={(v) => api.setGeneral({ glass: v })} />
+        </Row>
+      )}
+      {IS_MAC && (
+        <Row label="Sky in the notch" hint="A little plane beside the camera">
+          <Switch label="Sky in the notch" on={g.notchSky} onChange={(v) => api.setGeneral({ notchSky: v })} />
+        </Row>
+      )}
+      {caps.tilt && (
+        <Row label="3D tilt" hint="Leans toward the cursor">
+          <Switch label="3D tilt" on={g.tilt} onChange={(v) => api.setGeneral({ tilt: v })} />
+        </Row>
+      )}
 
       <div className="set-title set-title-sub">System</div>
-      <Row label="Start with Windows">
+      <Row label={OS.startAtLogin}>
         <Switch
-          label="Start with Windows"
+          label={OS.startAtLogin}
           on={!!autostart}
           onChange={(v) =>
             invoke<boolean>("autostart_set", { on: v })
@@ -486,12 +527,19 @@ export function GeneralPanel({
           }
         />
       </Row>
-      <Row label="Hide in screenshots" hint="Keeps the island out of captures">
-        <Switch label="Hide in screenshots" on={g.hideFromCapture} onChange={(v) => api.setGeneral({ hideFromCapture: v })} />
-      </Row>
+      {IS_MAC && <TestNotificationRow />}
+      {caps.hideFromCapture && (
+        <Row label="Hide in screenshots" hint="Keeps the island out of captures">
+          <Switch label="Hide in screenshots" on={g.hideFromCapture} onChange={(v) => api.setGeneral({ hideFromCapture: v })} />
+        </Row>
+      )}
 
-      <div className="set-title set-title-sub">Updates</div>
-      <UpdateRow updater={updater} />
+      {caps.updater && (
+        <>
+          <div className="set-title set-title-sub">Updates</div>
+          <UpdateRow updater={updater} />
+        </>
+      )}
 
       <div className="set-foot">
         <span className="set-note">{version ? `Island ${version}` : "Island"}</span>

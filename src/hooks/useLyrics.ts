@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetch } from "@tauri-apps/plugin-http";
 import type { MediaState } from "./useMedia";
+import { IS_MAC } from "../lib/platform";
 
 export type LyricLine = { timeMs: number; text: string };
 export type Lyrics =
@@ -10,6 +11,7 @@ export type Lyrics =
   | { status: "instrumental" };
 
 type LrclibTrack = {
+  duration?: number;
   instrumental?: boolean;
   plainLyrics?: string | null;
   syncedLyrics?: string | null;
@@ -55,7 +57,7 @@ function toLyrics(t: LrclibTrack | undefined | null): Lyrics | null {
 async function fetchLyrics(m: MediaState): Promise<Lyrics> {
   const track = cleanTitle(m.title);
   const artist = cleanArtist(m.artist);
-  const headers = { "Lrclib-Client": "Island (Windows dynamic island)" };
+  const headers = { "Lrclib-Client": IS_MAC ? "Island (macOS dynamic island)" : "Island (Windows dynamic island)" };
 
   // 1. Exact match (best when album + duration are known, e.g. Spotify).
   if (artist) {
@@ -75,7 +77,13 @@ async function fetchLyrics(m: MediaState): Promise<Lyrics> {
   const res = await fetch(`${API}/search?${q}`, { headers });
   if (res.ok) {
     const results = (await res.json()) as LrclibTrack[];
-    const best = results.find((r) => r.syncedLyrics) ?? results.find((r) => r.plainLyrics);
+    // Search often returns several uploads of a song with different lengths
+    // (radio edit, live, a few seconds of silence). Synced lyrics only line up
+    // with the version of the same length, so prefer the closest duration.
+    const secs = m.durationMs / 1000;
+    const off = (r: LrclibTrack) => (secs > 0 && r.duration ? Math.abs(r.duration - secs) : 0);
+    const synced = results.filter((r) => r.syncedLyrics).sort((a, b) => off(a) - off(b));
+    const best = synced.find((r) => off(r) <= 3) ?? synced[0] ?? results.find((r) => r.plainLyrics);
     const hit = toLyrics(best);
     if (hit) return hit;
   }

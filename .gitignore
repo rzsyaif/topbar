@@ -6,3 +6,6 @@ src-tauri/gen
 # Never commit the updater signing key
 *.key
 *.key.pub
+
+# Built by src-tauri/build.rs on macOS
+src-tauri/resources/mediaremote

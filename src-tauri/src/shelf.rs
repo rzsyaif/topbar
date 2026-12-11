@@ -7,6 +7,10 @@
 //!
 //! Captures: Snipping Tool saves screenshots to Pictures\Screenshots and
 //! recordings to Videos\Screen Recordings. A small watcher notices new files.
+//!
+//! macOS: clips live in ~/Library/Application Support/<id>/clips, captures
+//! come from the screencapture location (Screenshot app → Options), and clips
+//! and captures can be dragged out into Figma, Finder or any app.
 
 use std::{
     borrow::Cow,
@@ -192,7 +196,24 @@ pub async fn copy_to_clipboard(path: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Puts several files on the clipboard at once, the way Finder's Copy does:
+/// paste in Finder for all of them, or into Figma to place them all.
+#[tauri::command]
+pub async fn copy_files_to_clipboard(paths: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+        if files.is_empty() {
+            return Err("nothing to copy".to_string());
+        }
+        let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+        cb.set().file_list(&files).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Opens a file in its default app.
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn open_path(path: String, reveal: Option<bool>) -> Result<(), String> {
     let mut cmd = std::process::Command::new("explorer");
@@ -204,26 +225,150 @@ pub fn open_path(path: String, reveal: Option<bool>) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Opens a file in its default app, or shows it in Finder.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn open_path(path: String, reveal: Option<bool>) -> Result<(), String> {
+    let mut cmd = std::process::Command::new("/usr/bin/open");
+    if reveal.unwrap_or(false) {
+        cmd.arg("-R");
+    }
+    cmd.arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// macOS: starts a native drag of a clip or capture, so it can be dropped
+/// into Figma, Finder, Slack… The file is copied, never moved.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn drag_out(app: AppHandle, path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err("file not found".into());
+    }
+    let icon = drag_icon(&p);
+    let win = app.get_webview_window("main").ok_or("main window missing")?;
+    let w = win.clone();
+    win.run_on_main_thread(move || {
+        let a = app.clone();
+        let r = drag::start_drag(
+            &w,
+            drag::DragItem::Files(vec![p]),
+            drag::Image::Raw(icon),
+            move |_, _| {
+                let _ = a.emit("drag-out-ended", ());
+            },
+            drag::Options { skip_animatation_on_cancel_or_failure: true, mode: drag::DragMode::Copy },
+        );
+        if let Err(e) = r {
+            eprintln!("drag_out: {e}");
+            let _ = app.emit("drag-out-ended", ());
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// A small PNG under the cursor while dragging: a thumbnail for images, a
+/// plain tile for anything else.
+#[cfg(target_os = "macos")]
+fn drag_icon(p: &Path) -> Vec<u8> {
+    let img = if kind_of(p) == "image" {
+        image::open(p).map(|i| i.thumbnail(96, 96).to_rgba8()).ok()
+    } else {
+        None
+    };
+    let img = img.unwrap_or_else(|| image::RgbaImage::from_pixel(56, 64, image::Rgba([235, 235, 240, 230])));
+    let mut out = std::io::Cursor::new(Vec::new());
+    let _ = img.write_to(&mut out, image::ImageFormat::Png);
+    out.into_inner()
+}
+
 /* ---------------------------------------------------------------- captures */
 
-fn capture_dirs(app: &AppHandle) -> Vec<PathBuf> {
+/// A folder to watch, and whether every image/video in it is a capture
+/// (otherwise only files named like screenshots count, e.g. on the Desktop).
+struct CaptureDir {
+    path: PathBuf,
+    all: bool,
+}
+
+#[cfg(not(target_os = "macos"))]
+fn capture_dirs(app: &AppHandle) -> Vec<CaptureDir> {
     let mut dirs = Vec::new();
     if let Ok(p) = app.path().picture_dir() {
-        dirs.push(p.join("Screenshots"));
+        dirs.push(CaptureDir { path: p.join("Screenshots"), all: true });
     }
     if let Ok(v) = app.path().video_dir() {
-        dirs.push(v.join("Screen Recordings"));
+        dirs.push(CaptureDir { path: v.join("Screen Recordings"), all: true });
     }
     dirs
+}
+
+#[cfg(target_os = "macos")]
+fn defaults_read(key: &str) -> Option<String> {
+    std::process::Command::new("/usr/bin/defaults")
+        .args(["read", "com.apple.screencapture", key])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Where macOS saves screenshots and recordings: the screencapture
+/// `location` setting, else the Desktop.
+#[cfg(target_os = "macos")]
+pub fn capture_folder(app: &AppHandle) -> PathBuf {
+    let home = app.path().home_dir().ok();
+    let custom = defaults_read("location")
+        .map(|s| match (s.strip_prefix("~/"), &home) {
+            (Some(rest), Some(h)) => h.join(rest),
+            _ => PathBuf::from(s),
+        })
+        .filter(|p| p.is_dir());
+    custom.or_else(|| app.path().desktop_dir().ok()).unwrap_or_else(|| "/".into())
+}
+
+/// The capture folder, re-read every 30 s since it can be changed in the
+/// Screenshot app. It's often a busy folder (Desktop, Downloads), so only
+/// files named like captures count.
+#[cfg(target_os = "macos")]
+fn capture_dirs(app: &AppHandle) -> Vec<CaptureDir> {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static CACHE: Mutex<Option<(Instant, PathBuf)>> = Mutex::new(None);
+    let mut c = CACHE.lock().unwrap();
+    if !matches!(&*c, Some((at, _)) if at.elapsed() < Duration::from_secs(30)) {
+        let dir = capture_folder(app);
+        // Let the shelf load thumbnails from it (this folder only, not below).
+        let _ = app.asset_protocol_scope().allow_directory(&dir, false);
+        *c = Some((Instant::now(), dir));
+    }
+    let (_, path) = c.as_ref().unwrap();
+    vec![CaptureDir { path: path.clone(), all: false }]
+}
+
+/// Names macOS gives captures ("Screenshot 2026-…", "Screen Recording …"),
+/// plus a custom `name` prefix if one is set.
+fn is_capture_name(name: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        static CUSTOM: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        if let Some(n) = CUSTOM.get_or_init(|| defaults_read("name")) {
+            if name.starts_with(n.as_str()) {
+                return true;
+            }
+        }
+    }
+    ["Screenshot", "Screen Shot", "Screen Recording"].iter().any(|p| name.starts_with(p))
 }
 
 fn scan_captures(app: &AppHandle) -> Vec<FileItem> {
     let mut items: Vec<FileItem> = capture_dirs(app)
         .iter()
-        .filter_map(|d| std::fs::read_dir(d).ok())
-        .flatten()
-        .filter_map(|e| item(&e.ok()?.path()))
-        .filter(|i| i.kind != "file")
+        .filter_map(|d| Some((std::fs::read_dir(&d.path).ok()?, d.all)))
+        .flat_map(|(rd, all)| rd.filter_map(move |e| item(&e.ok()?.path()).filter(|i| all || is_capture_name(&i.name))))
+        // macOS writes a hidden ".Screenshot…" first, then renames it.
+        .filter(|i| i.kind != "file" && !i.name.starts_with('.'))
         .collect();
     items.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
     items

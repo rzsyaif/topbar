@@ -31,6 +31,8 @@ export type GeneralSettings = {
   glass: boolean;
   /** Content leans slightly toward the cursor. */
   tilt: boolean;
+  /** macOS: little 8-bit plane/clouds/birds beside the notch when expanded. */
+  notchSky: boolean;
 };
 
 export type PomodoroSettings = { focusMinutes: number; breakMinutes: number };
@@ -72,7 +74,7 @@ export const DEFAULTS: Settings = {
   },
   pomodoro: { focusMinutes: config.pomodoro.focusMinutes, breakMinutes: config.pomodoro.breakMinutes },
   location: { mode: "auto", city: null },
-  general: { use24h: config.use24h, hideFromCapture: config.hideFromScreenCapture, glass: true, tilt: true },
+  general: { use24h: config.use24h, hideFromCapture: config.hideFromScreenCapture, glass: true, tilt: true, notchSky: true },
   wellness: { waterOn: true, waterEvery: 45, waterGoal: 8, standOn: true, standEvery: 60, fromHour: 8, toHour: 22, notify: false },
 };
 

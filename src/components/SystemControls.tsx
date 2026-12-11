@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { IS_MAC } from "../lib/platform";
 import { openSettings, type BtDevice, type RadioKind, type WifiNetwork, type useSystem } from "../hooks/useSystem";
 import { CheckIcon } from "./Icons";
 import {
@@ -339,14 +340,19 @@ function WifiList({ radioOn, onSearching }: { radioOn: boolean | null; onSearchi
   const [askFor, setAskFor] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  /** macOS: network names need Location permission. */
+  const [location, setLocation] = useState<"ok" | "ask" | "denied">("ok");
 
   const load = async (scan: boolean) => {
     setScanning(true);
     onSearching(true);
     try {
       setNets(await invoke<WifiNetwork[]>("wifi_networks", { scan }));
+      setLocation("ok");
     } catch (e) {
-      console.warn(e);
+      if (e === "needs_location") setLocation("ask");
+      else if (e === "location_denied") setLocation("denied");
+      else console.warn(e);
       setNets((n) => n ?? []);
     } finally {
       setScanning(false);
@@ -360,6 +366,14 @@ function WifiList({ radioOn, onSearching }: { radioOn: boolean | null; onSearchi
     load(false).then(() => load(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radioOn]);
+
+  // While macOS's Location prompt is up, check back until it's answered.
+  useEffect(() => {
+    if (location !== "ask") return;
+    const id = window.setInterval(() => load(true), 2000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location]);
 
   const connect = async (ssid: string, pw?: string) => {
     setConnecting(ssid);
@@ -388,6 +402,15 @@ function WifiList({ radioOn, onSearching }: { radioOn: boolean | null; onSearchi
       <PanelHead icon={<WifiIcon />} onRefresh={radioOn ? () => load(true) : undefined} settings="wifi" />
       {radioOn === false ? (
         <div className="sys-empty">Wi-Fi is off</div>
+      ) : location === "ask" ? (
+        <div className="sys-empty">Allow Location in the macOS prompt to see network names</div>
+      ) : location === "denied" ? (
+        <div className="sys-empty">
+          Network names need Location access.{" "}
+          <button className="text-btn" onClick={() => openSettings("location")}>
+            Open Location settings
+          </button>
+        </div>
       ) : nets === null ? (
         <Skeleton />
       ) : nets.length === 0 ? (
@@ -443,6 +466,24 @@ function WifiList({ radioOn, onSearching }: { radioOn: boolean | null; onSearchi
 
 function BtList({ radioOn, onSearching }: { radioOn: boolean | null; onSearching: (s: boolean) => void }) {
   const [devices, setDevices] = useState<BtDevice[] | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+
+  // macOS can connect and disconnect paired devices; Windows opens Settings.
+  const tap = async (d: BtDevice) => {
+    if (!IS_MAC) return openSettings("bluetooth");
+    if (pending) return;
+    setPending(d.name);
+    onSearching(true);
+    try {
+      const now = await invoke<boolean>("bt_connect", { name: d.name, on: !d.connected });
+      setDevices((list) => list?.map((x) => (x.name === d.name ? { ...x, connected: now } : x)) ?? list);
+    } catch (e) {
+      console.warn("bt_connect", e);
+    } finally {
+      setPending(null);
+      onSearching(false);
+    }
+  };
 
   const load = async () => {
     onSearching(true);
@@ -474,11 +515,11 @@ function BtList({ radioOn, onSearching }: { radioOn: boolean | null; onSearching
         <ul className="sys-list">
           {devices.map((d) => (
             <li key={d.name}>
-              {/* Windows doesn't let apps connect Bluetooth devices, so this opens Settings. */}
-              <button className={`sys-row ${d.connected ? "is-connected" : ""}`} onClick={() => openSettings("bluetooth")}>
+              {/* Windows doesn't let apps connect Bluetooth devices, so there this opens Settings. */}
+              <button className={`sys-row ${d.connected ? "is-connected" : ""}`} onClick={() => tap(d)} disabled={!!pending}>
                 <DeviceIcon name={d.name} />
                 <span className="sys-row-name">{d.name}</span>
-                <span className="sys-row-state">{d.connected && <CheckIcon />}</span>
+                <span className="sys-row-state">{pending === d.name ? <span className="sys-dot" /> : d.connected && <CheckIcon />}</span>
               </button>
             </li>
           ))}

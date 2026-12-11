@@ -4,7 +4,9 @@
 //! Win+Shift+R opens Snipping Tool's recording overlay (pick an area, Start,
 //! Stop). Recordings save to Videos\Screen Recordings.
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, WebviewWindow};
+#[cfg(not(target_os = "macos"))]
+use tauri::Manager;
 
 /// Opens Snipping Tool's screen-recording overlay.
 #[tauri::command]
@@ -13,6 +15,7 @@ pub fn start_screen_record() -> Result<(), String> {
 }
 
 /// Opens the folder Snipping Tool saves recordings to.
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn open_recordings(app: AppHandle) -> Result<(), String> {
     let videos = app.path().video_dir().map_err(|e| e.to_string())?;
@@ -87,7 +90,46 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: where screenshots and recordings are saved (Screenshot app →
+/// Options), opened in Finder.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn open_recordings(app: AppHandle) -> Result<(), String> {
+    let folder = crate::shelf::capture_folder(&app);
+    std::process::Command::new("/usr/bin/open").arg(folder).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// macOS: the Screenshot toolbar (same as ⇧⌘5): record the screen or part of
+/// it, or take a screenshot. Hiding the island from captures comes later.
+#[cfg(target_os = "macos")]
+mod imp {
+    use tauri::WebviewWindow;
+
+    pub fn send_win_shift_r() -> Result<(), String> {
+        std::process::Command::new("/usr/bin/open")
+            .args(["-b", "com.apple.screenshot.launcher"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// NSWindowSharingNone keeps the window out of screenshots and screen
+    /// recordings (apps using the system capture APIs honour it).
+    pub fn set_capture_hidden(win: &WebviewWindow, hidden: bool) -> Result<(), String> {
+        use objc2_app_kit::{NSWindow, NSWindowSharingType};
+        let ptr = win.ns_window().map_err(|e| e.to_string())? as usize;
+        let w = win.clone();
+        win.run_on_main_thread(move || {
+            let _ = &w; // keeps the window alive until this runs
+            // SAFETY: the live NSWindow of `w`, used on the main thread.
+            let nsw = unsafe { &*(ptr as *const NSWindow) };
+            nsw.setSharingType(if hidden { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly });
+        })
+        .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use tauri::WebviewWindow;
     pub fn send_win_shift_r() -> Result<(), String> {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { fetch } from "@tauri-apps/plugin-http";
 import { config } from "../config";
+import { caps } from "../lib/platform";
 import type { LocationSettings } from "./useSettings";
 
 export type Place = {
@@ -86,7 +87,7 @@ export function useLocation(settings: LocationSettings) {
   const [auto, setAuto] = useState<Place>(() => loadSaved() ?? fallback);
 
   useEffect(() => {
-    if (manual) return;
+    if (manual || !caps.autoLocation) return;
     let alive = true;
     const locate = () =>
       locateOnce()
