@@ -5,6 +5,9 @@
 //! menu bar. The frontend draws the island so it grows out of the notch.
 //!
 //! No notched screen (lid closed, external monitor only) → the window hides.
+//! It's re-placed straight away on wake from sleep and whenever displays
+//! change (plugged in, unplugged, resolution / "More Space" scaling), with a
+//! slow poll as a safety net.
 //! On other platforms `notch_info` just reports "no notch".
 
 use std::sync::{Arc, Mutex};
@@ -129,11 +132,45 @@ mod imp {
         }
     }
 
-    /// Re-checks every couple of seconds for display changes (lid closed,
-    /// monitor plugged in, scaling changed). Proper notifications come later.
+    /// Re-places now and a few more times while macOS settles (right after
+    /// wake or a display change, screens can briefly report odd sizes).
+    fn settle(app: &AppHandle, win: &WebviewWindow) {
+        let (app, win) = (app.clone(), win.clone());
+        std::thread::spawn(move || {
+            for ms in [0u64, 400, 1200, 3000] {
+                std::thread::sleep(Duration::from_millis(ms));
+                let (a, w) = (app.clone(), win.clone());
+                let _ = app.run_on_main_thread(move || place(&a, &w));
+            }
+        });
+    }
+
+    /// Main thread: listens for wake and display changes, and polls every
+    /// 5 s in case a notification is missed.
     pub fn watch(app: AppHandle, win: WebviewWindow) {
+        use objc2_app_kit::{NSApplicationDidChangeScreenParametersNotification, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification};
+        use objc2_foundation::{NSNotification, NSNotificationCenter};
+        use std::ptr::NonNull;
+
+        let observe = |center: &NSNotificationCenter, name, why: &'static str| {
+            let (a, w) = (app.clone(), win.clone());
+            let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
+                crate::log(format!("notch: {why}"));
+                settle(&a, &w);
+            });
+            // The observer lives as long as the app, so its token is kept forever.
+            let token = unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
+            std::mem::forget(token);
+        };
+        unsafe {
+            let ws = NSWorkspace::sharedWorkspace().notificationCenter();
+            observe(&ws, NSWorkspaceDidWakeNotification, "woke from sleep");
+            observe(&ws, NSWorkspaceScreensDidWakeNotification, "screens woke");
+            observe(&NSNotificationCenter::defaultCenter(), NSApplicationDidChangeScreenParametersNotification, "displays changed");
+        }
+
         std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(Duration::from_secs(5));
             let (a, w) = (app.clone(), win.clone());
             let _ = app.run_on_main_thread(move || place(&a, &w));
         });

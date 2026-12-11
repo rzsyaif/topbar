@@ -113,8 +113,19 @@ mod imp {
             .map_err(|e| e.to_string())
     }
 
-    pub fn set_capture_hidden(_: &WebviewWindow, _: bool) -> Result<(), String> {
-        Ok(())
+    /// NSWindowSharingNone keeps the window out of screenshots and screen
+    /// recordings (apps using the system capture APIs honour it).
+    pub fn set_capture_hidden(win: &WebviewWindow, hidden: bool) -> Result<(), String> {
+        use objc2_app_kit::{NSWindow, NSWindowSharingType};
+        let ptr = win.ns_window().map_err(|e| e.to_string())? as usize;
+        let w = win.clone();
+        win.run_on_main_thread(move || {
+            let _ = &w; // keeps the window alive until this runs
+            // SAFETY: the live NSWindow of `w`, used on the main thread.
+            let nsw = unsafe { &*(ptr as *const NSWindow) };
+            nsw.setSharingType(if hidden { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly });
+        })
+        .map_err(|e| e.to_string())
     }
 }
 

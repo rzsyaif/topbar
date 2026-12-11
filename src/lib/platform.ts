@@ -23,7 +23,7 @@ export const caps = {
   glass: !IS_MAC,
   tilt: !IS_MAC,
   /** Keep the island out of screenshots. */
-  hideFromCapture: !IS_MAC,
+  hideFromCapture: true,
   /** Device location (Mac: choose a city for now). */
   autoLocation: !IS_MAC,
   /** In-app updates from GitHub Releases (Windows installer only). */

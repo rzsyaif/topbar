@@ -109,6 +109,10 @@ My macOS version: macOS Tahoe 26.6.2
   clipboard as files and clears the shelf (Undo 8 s, files kept 10 min),
   colour picker uses NSColorSampler. Mac-only UI flags: `caps.dragOut`,
   `caps.copyAll`.
+- **Phase 6 done** (tested): `notch.rs` re-places on NSWorkspace wake /
+  screens-wake and NSApplicationDidChangeScreenParameters (then again over
+  ~3 s while macOS settles; 5 s poll as backup). Hide from capture on Mac =
+  `NSWindowSharingType::None` (`record.rs`), setting enabled on Mac.
 - **Extra:** 8-bit sky (plane, clouds, birds) in the notch band when expanded,
   `src/components/NotchSky.tsx`, toggle `general.notchSky`.
 

@@ -29,8 +29,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSArray", "NSString", "NSThread", "NSDictionary", "NSValue", "NSSet", "NSEnumerator", "NSError", "NSObject"] }
-objc2-app-kit = { version = "0.3", features = ["NSScreen", "NSWindow", "NSResponder", "NSGraphics", "NSWorkspace", "NSRunningApplication", "NSColorSampler", "NSColor", "NSColorSpace", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSArray", "NSString", "NSThread", "NSDictionary", "NSValue", "NSSet", "NSEnumerator", "NSError", "NSObject", "NSNotification", "NSOperation", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSScreen", "NSWindow", "NSResponder", "NSGraphics", "NSWorkspace", "NSRunningApplication", "NSColorSampler", "NSColor", "NSColorSpace", "NSApplication", "block2"] }
 objc2-core-wlan = { version = "0.3", features = ["CWWiFiClient", "CWInterface", "CWNetwork", "CoreWLANTypes"] }
 objc2-io-bluetooth = { version = "0.3", features = ["objc2-core-foundation", "IOBluetoothDevice", "IOBluetoothObject", "IOBluetoothUserLib"] }
 block2 = "0.6"
